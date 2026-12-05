@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 export default function About() {
   return (
     <div className="about-page">
@@ -6,9 +8,6 @@ export default function About() {
 
         {/* Left Content */}
         <div className="about-content">
-          <span className="about-eyebrow">
-            OUR STORY · OUR MISSION
-          </span>
 
           <h1>
             Together, we can
@@ -29,13 +28,10 @@ export default function About() {
             and more accessible.
           </p>
 
-          <a href="/find-donors" className="about-button">
+          <Link to="/find-donors" className="about-button">
             Find a donor <span>→</span>
-          </a>
+          </Link>
 
-          <div className="about-footer-text">
-            EVERY DONATION MATTERS · EVERY LIFE COUNTS
-          </div>
         </div>
 
         {/* Right Image */}

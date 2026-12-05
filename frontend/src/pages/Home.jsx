@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
+import Gallery from "../components/Gallery.jsx";
 
 export default function Home() {
   const { user } = useAuth();
@@ -8,7 +9,6 @@ export default function Home() {
     <>
       <section className="hero">
         <div className="container">
-          <p className="eyebrow">Community blood network</p>
           <h1>
             Donate blood, <span>save lives</span>
           </h1>
@@ -23,6 +23,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <Gallery />
 
       <section className="container page">
         <div className="feature-grid">
