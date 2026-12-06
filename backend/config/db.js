@@ -14,6 +14,8 @@ const pool = mysql.createPool({
   // IMPORTANT: DATE columns come back as plain "2025-01-15" strings.
   // Without this, JS turns them into Date objects and UTC+6 shifts the day.
   dateStrings: ["DATE"],
+    // Cloud databases (TiDB Cloud, Aiven...) need an encrypted connection: set DB_SSL=true
+  ssl: process.env.DB_SSL === "true" ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined,
 });
 
 export default pool;
