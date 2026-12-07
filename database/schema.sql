@@ -19,6 +19,7 @@ CREATE TABLE users (
   password_hash VARCHAR(255) NOT NULL,
   role          ENUM('donor','seeker','admin') NOT NULL DEFAULT 'seeker',
   is_active     TINYINT(1) NOT NULL DEFAULT 1,     -- admin can block an account (0 = blocked)
+  email_verified TINYINT(1) NOT NULL DEFAULT 0,    -- 1 once the user clicked the link in the email
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -98,6 +99,16 @@ CREATE TABLE event_registrations (
   FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE CASCADE
 );
+
+CREATE TABLE email_verifications (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  user_id    INT NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_token (token_hash),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 
 -- Password reset links (only a hash of the token is stored)
 CREATE TABLE password_resets (

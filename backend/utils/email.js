@@ -1,64 +1,145 @@
 import nodemailer from "nodemailer";
 
-// Sends the password-reset email.
-// If EMAIL_USER / EMAIL_PASS are empty, the link is printed in the terminal instead,
-// so you can test the whole flow without setting up email.
-export async function sendResetEmail(to, link) {
+/*
+  All emails go through this file.
+
+  Set these in the backend environment (see .env.example):
+    EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASS   your SMTP account
+    EMAIL_FROM                                       optional, e.g. "RoktoBondhu <no-reply@yourdomain.com>"
+                                                     (needed for Brevo / Resend / SendGrid; Gmail can leave it empty)
+
+  Without EMAIL_USER + EMAIL_PASS nothing is sent: links are printed in the server log instead,
+  so local testing still works.
+*/
+
+export const clientUrl = () => (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim().replace(/\/$/, "");
+
+export const emailConfigured = () => Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+
+// Email verification is ON automatically when email sending is set up.
+// Force it with REQUIRE_EMAIL_VERIFICATION=true or switch it off with =false.
+export function verificationRequired() {
+  const v = (process.env.REQUIRE_EMAIL_VERIFICATION || "").toLowerCase();
+  if (v === "true") return true;
+  if (v === "false") return false;
+  return emailConfigured();
+}
+
+let transporter;
+function getTransporter() {
+  if (transporter) return transporter;
   const { EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASS } = process.env;
-
-  if (!EMAIL_USER || !EMAIL_PASS) {
-    console.log(`\n[DEV] Password reset link for ${to}:\n${link}\n`);
-    return;
-  }
-
   const port = Number(EMAIL_PORT || 465);
-
-  const transporter = nodemailer.createTransport({
-    host: EMAIL_HOST,
+  transporter = nodemailer.createTransport({
+    host: EMAIL_HOST || "smtp.gmail.com",
     port,
     secure: port === 465,
     auth: { user: EMAIL_USER, pass: EMAIL_PASS },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 20000,
   });
-
-  await transporter.sendMail({
-    from: `"RoktoBondhu" <${EMAIL_USER}>`,
-    to,
-    subject: "Reset your RoktoBondhu password",
-    html: `<p>Click the link below to choose a new password. It works for 1 hour.</p>
-           <p><a href="${link}">${link}</a></p>
-           <p>If you did not ask for this, you can ignore this email.</p>`,
-  });
+  return transporter;
 }
 
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// Emergency alert to matching donors. Without email settings it is printed in the terminal.
-export async function sendEmergencyEmail(to, r, link) {
-  const { EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASS } = process.env;
-  const subject = `URGENT: ${r.blood_group} blood needed at ${r.hospital_name}`;
+// One consistent look for every email
+function layout(title, bodyHtml, button) {
+  return `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#222">
+  <h2 style="margin:0 0 4px;color:#c62839">RoktoBondhu</h2>
+  <p style="margin:0 0 20px;color:#888;font-size:13px">Blood donor network</p>
+  <h3 style="margin:0 0 12px">${esc(title)}</h3>
+  ${bodyHtml}
+  ${button ? `<p style="margin:24px 0"><a href="${esc(button.href)}" style="background:#c62839;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;display:inline-block;font-weight:600">${esc(button.label)}</a></p>
+  <p style="color:#888;font-size:12px">Button not working? Copy this link into your browser:<br>${esc(button.href)}</p>` : ""}
+</div>`;
+}
 
-  if (!EMAIL_USER || !EMAIL_PASS) {
-    console.log(`[DEV] Emergency alert to ${to}: ${subject}`);
+async function send({ to, subject, html, devNote }) {
+  if (!emailConfigured()) {
+    console.log(`\n[DEV, email not configured] To: ${to}\nSubject: ${subject}\n${devNote || ""}\n`);
     return;
   }
-
-  const port = Number(EMAIL_PORT || 465);
-  const transporter = nodemailer.createTransport({
-    host: EMAIL_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: EMAIL_USER, pass: EMAIL_PASS },
-  });
-
-  await transporter.sendMail({
-    from: `"RoktoBondhu" <${EMAIL_USER}>`,
+  await getTransporter().sendMail({
+    from: process.env.EMAIL_FROM || `"RoktoBondhu" <${process.env.EMAIL_USER}>`,
     to,
     subject,
-    html: `<h2 style="color:#d42a3c">Emergency: ${esc(r.blood_group)} blood needed</h2>
-           <p><b>${esc(r.units_needed)} bag(s)</b> at <b>${esc(r.hospital_name)}</b>, ${esc(r.city)}, ${esc(r.district)}.</p>
-           <p>Contact: <b>${esc(r.contact_number)}</b>${r.requester_name ? ` (${esc(r.requester_name)})` : ""}</p>
-           <p><a href="${link}">Open RoktoBondhu to accept</a></p>
-           <p style="color:#777">You get this because you're an available ${esc(r.blood_group)} donor.</p>`,
+    html,
+  });
+}
+
+export function sendVerificationEmail(to, name, link) {
+  return send({
+    to,
+    subject: "Confirm your email for RoktoBondhu",
+    devNote: `Verification link: ${link}`,
+    html: layout(
+      `Welcome, ${name}!`,
+      `<p>Please confirm that this is your email address so you can log in and help save lives. The link works for 24 hours.</p>`,
+      { href: link, label: "Confirm my email" }
+    ),
+  });
+}
+
+export function sendResetEmail(to, link) {
+  return send({
+    to,
+    subject: "Reset your RoktoBondhu password",
+    devNote: `Password reset link: ${link}`,
+    html: layout(
+      "Reset your password",
+      `<p>Click the button to choose a new password. It works for 1 hour.</p><p style="color:#777">If you did not ask for this, you can ignore this email.</p>`,
+      { href: link, label: "Choose a new password" }
+    ),
+  });
+}
+
+// Emergency alert to matching donors
+export function sendEmergencyEmail(to, r, link) {
+  return send({
+    to,
+    subject: `URGENT: ${r.blood_group} blood needed at ${r.hospital_name}`,
+    devNote: "(emergency alert)",
+    html: layout(
+      `Emergency: ${r.blood_group} blood needed`,
+      `<p><b>${esc(r.units_needed)} bag(s)</b> at <b>${esc(r.hospital_name)}</b>, ${esc(r.city)}, ${esc(r.district)}.</p>
+       <p>Contact: <b>${esc(r.contact_number)}</b>${r.requester_name ? ` (${esc(r.requester_name)})` : ""}</p>
+       <p style="color:#777">You get this because you are an available ${esc(r.blood_group)} donor.</p>`,
+      { href: link, label: "Open RoktoBondhu to accept" }
+    ),
+  });
+}
+
+// A seeker sent a request to one donor, or posted an open request that matches the donor
+export function sendRequestEmail(to, r, link, direct) {
+  return send({
+    to,
+    subject: direct
+      ? `${r.blood_group} blood request for you at ${r.hospital_name}`
+      : `New ${r.blood_group} blood request near you`,
+    devNote: "(request alert)",
+    html: layout(
+      direct ? "Someone asked you for blood" : "A patient needs your blood group",
+      `<p><b>${esc(r.units_needed)} bag(s)</b> of <b>${esc(r.blood_group)}</b> at <b>${esc(r.hospital_name)}</b>, ${esc(r.city)}, ${esc(r.district)}.</p>
+       <p>Needed by <b>${esc(r.required_date)}</b>. Log in to see the details and accept or decline. Contact numbers are shared only after you accept.</p>`,
+      { href: link, label: "View the request" }
+    ),
+  });
+}
+
+// A donor accepted; tell the seeker
+export function sendAcceptedEmail(to, seekerName, donorName, r, link) {
+  return send({
+    to,
+    subject: `${donorName} accepted your blood request`,
+    devNote: "(accepted alert)",
+    html: layout(
+      "Good news: a donor accepted",
+      `<p>Hi ${esc(seekerName)}, <b>${esc(donorName)}</b> accepted your request for <b>${esc(r.blood_group)}</b> blood at <b>${esc(r.hospital_name)}</b>.</p>
+       <p>Open <b>My Requests</b> to see the donor's phone number and arrange the donation.</p>`,
+      { href: link, label: "Open My Requests" }
+    ),
   });
 }

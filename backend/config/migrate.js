@@ -48,6 +48,20 @@ export default async function migrate() {
   if (!(await hasColumn("users", "is_active"))) {
     await run("users.is_active", "ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER role");
   }
+    // users: email verification (everyone who already exists counts as verified, so nobody gets locked out)
+  if (!(await hasColumn("users", "email_verified"))) {
+    await run("users.email_verified", "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active");
+    await pool.query("UPDATE users SET email_verified = 1");
+  }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_verifications (
+      id         INT AUTO_INCREMENT PRIMARY KEY,
+      user_id    INT NOT NULL,
+      token_hash CHAR(64) NOT NULL,
+      expires_at DATETIME NOT NULL,
+      INDEX idx_token (token_hash),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`);
 
   // blood_requests: emergency requests without an account
   const seeker = await columnType("blood_requests", "seeker_id");

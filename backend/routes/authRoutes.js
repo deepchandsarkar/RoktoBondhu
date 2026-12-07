@@ -4,7 +4,8 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import pool from "../config/db.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import { sendResetEmail } from "../utils/email.js";
+import rateLimit from "express-rate-limit";
+import { sendResetEmail, sendVerificationEmail, verificationRequired, clientUrl } from "../utils/email.js";
 
 const router = express.Router();
 
@@ -15,13 +16,44 @@ const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const isPhone = (v) => /^\+?[\d\s-]{7,20}$/.test(v);
 const fail = (res, code, message) => res.status(code).json({ success: false, message });
 
+// Brakes against password guessing and mail spam (per IP).
+// Limits are generous on purpose: on mobile networks many real users share one public IP.
+const limiter = (windowMinutes, max, message, extra = {}) =>
+  rateLimit({
+    windowMs: windowMinutes * 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => fail(res, 429, message),
+    ...extra,
+  });
+// Only FAILED logins count, so normal users are never slowed down
+const loginLimiter = limiter(15, 30, "Too many failed logins. Please wait a few minutes and try again.", { skipSuccessfulRequests: true });
+const registerLimiter = limiter(60, 30, "Too many sign-ups from this network. Please try again later.");
+const mailLimiter = limiter(15, 10, "Too many email requests. Please wait a few minutes and try again."); // resend / forgot password
+const verifyLimiter = limiter(15, 60, "Too many attempts. Please wait a few minutes and try again."); // tokens are 256-bit, so this is only a safety net
+
+const MIN_PASSWORD = 8;
+
+// Creates a one-time email verification link (valid 24 hours) and sends it
+async function issueVerification(userId, email, name) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  await pool.query("DELETE FROM email_verifications WHERE user_id = ?", [userId]);
+  await pool.query(
+    "INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 24 HOUR))",
+    [userId, tokenHash]
+  );
+  await sendVerificationEmail(email, name, `${clientUrl()}/verify-email/${token}`);
+}
+
 export const signToken = (user) =>
   jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
 export const publicUser = (u) => ({ id: u.id, full_name: u.full_name, email: u.email, role: u.role });
 
 // POST /api/auth/register
-router.post("/register", async (req, res) => {
+router.post("/register", registerLimiter, async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const b = req.body;
@@ -34,7 +66,7 @@ router.post("/register", async (req, res) => {
     if (!fullName) return fail(res, 400, "Please enter your full name.");
     if (!isEmail(email)) return fail(res, 400, "Please enter a valid email.");
     if (!isPhone(phone)) return fail(res, 400, "Please enter a valid phone number.");
-    if (password.length < 6) return fail(res, 400, "Password must be at least 6 characters.");
+    if (password.length < MIN_PASSWORD) return fail(res, 400, `Password must be at least ${MIN_PASSWORD} characters.`);
 
     const bloodGroup = text(b.blood_group);
     const district = text(b.district);
@@ -67,6 +99,26 @@ router.post("/register", async (req, res) => {
     await conn.commit();
 
     const user = { id: result.insertId, full_name: fullName, email, role };
+
+    // Real email addresses only: the user must click the link we email before they can log in
+    if (verificationRequired()) {
+      let sent = true;
+      try {
+        await issueVerification(user.id, email, fullName);
+      } catch (mailErr) {
+        sent = false;
+        console.error("Verification email failed:", mailErr.message);
+      }
+      return res.status(201).json({
+        success: true,
+        needs_verification: true,
+        email,
+        message: sent
+          ? "Account created. Check your email and click the confirmation link."
+          : "Account created, but we could not send the confirmation email. Use \"Resend\" on the login page in a minute.",
+      });
+    }
+
     res.status(201).json({
       success: true,
       message: "Account created successfully!",
@@ -84,7 +136,7 @@ router.post("/register", async (req, res) => {
 });
 
 // POST /api/auth/login
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimiter, async (req, res) => {
   try {
     const email = text(req.body.email).toLowerCase();
     const password = typeof req.body.password === "string" ? req.body.password : "";
@@ -92,7 +144,7 @@ router.post("/login", async (req, res) => {
     if (!email || !password) return fail(res, 400, "Enter your email and password.");
 
     const [rows] = await pool.query(
-      "SELECT id, full_name, email, role, is_active, password_hash FROM users WHERE email = ?",
+      "SELECT id, full_name, email, role, is_active, email_verified, password_hash FROM users WHERE email = ?",
       [email]
     );
 
@@ -100,6 +152,13 @@ router.post("/login", async (req, res) => {
     const ok = user && (await bcrypt.compare(password, user.password_hash));
     if (!ok) return fail(res, 401, "Incorrect email or password.");
     if (!user.is_active) return fail(res, 403, "Your account has been blocked by an admin.");
+    if (!user.email_verified && user.role !== "admin" && verificationRequired()) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        message: "Please confirm your email first. We sent you a link when you signed up.",
+      });
+    }
 
     res.json({ success: true, message: "Logged in.", token: signToken(user), user: publicUser(user) });
   } catch (err) {
@@ -124,7 +183,7 @@ router.get("/me", authMiddleware, async (req, res) => {
 });
 
 // POST /api/auth/forgot-password
-router.post("/forgot-password", async (req, res) => {
+router.post("/forgot-password", mailLimiter, async (req, res) => {
   try {
     const email = text(req.body.email).toLowerCase();
     if (!isEmail(email)) return fail(res, 400, "Please enter a valid email.");
@@ -142,8 +201,7 @@ router.post("/forgot-password", async (req, res) => {
         [rows[0].id, tokenHash]
       );
 
-      const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
-      await sendResetEmail(rows[0].email, `${clientUrl}/reset-password/${token}`);
+      await sendResetEmail(rows[0].email, `${clientUrl()}/reset-password/${token}`);
     }
 
     // Same answer whether or not the email exists (so nobody can probe for accounts)
@@ -161,7 +219,7 @@ router.post("/reset-password", async (req, res) => {
     const password = typeof req.body.password === "string" ? req.body.password : "";
 
     if (!token) return fail(res, 400, "Invalid reset link.");
-    if (password.length < 6) return fail(res, 400, "Password must be at least 6 characters.");
+    if (password.length < MIN_PASSWORD) return fail(res, 400, `Password must be at least ${MIN_PASSWORD} characters.`);
 
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
     const [rows] = await pool.query(
@@ -171,13 +229,65 @@ router.post("/reset-password", async (req, res) => {
     if (!rows.length) return fail(res, 400, "This reset link is invalid or has expired.");
 
     const hash = await bcrypt.hash(password, 10);
-    await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [hash, rows[0].user_id]);
+    await pool.query("UPDATE users SET password_hash = ?, email_verified = 1 WHERE id = ?", [hash, rows[0].user_id]);
     await pool.query("DELETE FROM password_resets WHERE user_id = ?", [rows[0].user_id]);
 
     res.json({ success: true, message: "Password updated. You can log in now." });
   } catch (err) {
     console.error(err);
     fail(res, 500, "Could not reset the password.");
+  }
+});
+
+// POST /api/auth/verify-email   { token }  -> confirms the email and logs the user in
+router.post("/verify-email", verifyLimiter, async (req, res) => {
+  try {
+    const token = text(req.body.token);
+    if (!token) return fail(res, 400, "Invalid confirmation link.");
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const [rows] = await pool.query(
+      "SELECT user_id FROM email_verifications WHERE token_hash = ? AND expires_at > NOW()",
+      [tokenHash]
+    );
+    if (!rows.length) return fail(res, 400, "This confirmation link is invalid or has expired. Log in to get a new one.");
+
+    await pool.query("UPDATE users SET email_verified = 1 WHERE id = ?", [rows[0].user_id]);
+    await pool.query("DELETE FROM email_verifications WHERE user_id = ?", [rows[0].user_id]);
+
+    const [users] = await pool.query(
+      "SELECT id, full_name, email, role, is_active FROM users WHERE id = ?",
+      [rows[0].user_id]
+    );
+    const user = users[0];
+    if (!user || !user.is_active) return fail(res, 403, "Your account has been blocked by an admin.");
+
+    res.json({ success: true, message: "Email confirmed. Welcome!", token: signToken(user), user: publicUser(user) });
+  } catch (err) {
+    console.error(err);
+    fail(res, 500, "Could not confirm your email.");
+  }
+});
+
+// POST /api/auth/resend-verification   { email }
+router.post("/resend-verification", mailLimiter, async (req, res) => {
+  try {
+    const email = text(req.body.email).toLowerCase();
+    if (!isEmail(email)) return fail(res, 400, "Please enter a valid email.");
+
+    const [rows] = await pool.query(
+      "SELECT id, full_name, email, email_verified, is_active FROM users WHERE email = ?",
+      [email]
+    );
+    const u = rows[0];
+    if (u && u.is_active && !u.email_verified) {
+      await issueVerification(u.id, u.email, u.full_name);
+    }
+    // Same answer either way, so nobody can probe which emails have accounts
+    res.json({ success: true, message: "If that account still needs confirming, a new link is on its way." });
+  } catch (err) {
+    console.error(err);
+    fail(res, 500, "Could not send the email. Please try again in a minute.");
   }
 });
 

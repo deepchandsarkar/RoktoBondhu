@@ -30,7 +30,9 @@ export async function api(path, { method = "GET", body, auth = true } = {}) {
   }
 
   if (!response.ok || data.success === false) {
-    throw new Error(data.message || "Something went wrong. Please try again.");
+    const err = new Error(data.message || "Something went wrong. Please try again.");
+    err.code = data.code;
+    throw err;
   }
   return data;
 }

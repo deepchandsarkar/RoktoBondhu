@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
+import PasswordInput from "../components/PasswordInput.jsx";
 
 export default function ResetPassword() {
   const { token } = useParams();
@@ -41,7 +42,7 @@ export default function ResetPassword() {
       <div className="page-heading">
         <div className="auth-icon"><Icon name="shield" size={26} /></div>
         <h1>Choose a new password</h1>
-        <p>Your new password must be at least 6 characters.</p>
+        <p>Your new password must be at least 8 characters.</p>
       </div>
 
       <form className="card form" onSubmit={handleSubmit}>
@@ -50,12 +51,12 @@ export default function ResetPassword() {
 
         <div className="field">
           <label htmlFor="password">New password</label>
-          <input id="password" type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <PasswordInput id="password" autoComplete="new-password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} required />
         </div>
 
         <div className="field">
           <label htmlFor="confirm">Confirm new password</label>
-          <input id="confirm" type="password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+          <PasswordInput id="confirm" autoComplete="new-password" minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
         </div>
 
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>

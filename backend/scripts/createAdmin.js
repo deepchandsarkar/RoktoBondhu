@@ -21,14 +21,14 @@ try {
 
   if (rows.length) {
     await pool.query(
-      "UPDATE users SET role = 'admin', is_active = 1, password_hash = ?, full_name = ? WHERE id = ?",
+      "UPDATE users SET role = 'admin', is_active = 1, email_verified = 1, password_hash = ?, full_name = ? WHERE id = ?"
       [hash, name, rows[0].id]
     );
     await pool.query("DELETE FROM donor_profiles WHERE user_id = ?", [rows[0].id]);
     console.log(`Updated ${email}: it is now an admin with the password from .env`);
   } else {
     await pool.query(
-      "INSERT INTO users (full_name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, 'admin')",
+      "INSERT INTO users (full_name, email, phone, password_hash, role, email_verified) VALUES (?, ?, ?, ?, 'admin', 1)"
       [name, email, "00000000000", hash]
     );
     console.log(`Admin created: ${email}`);

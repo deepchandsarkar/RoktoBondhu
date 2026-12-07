@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
+import PasswordInput from "../components/PasswordInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -22,6 +23,7 @@ export default function Register() {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sentTo, setSentTo] = useState(""); // set when we emailed a confirmation link
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -35,6 +37,10 @@ export default function Register() {
 
     try {
       const data = await api("/api/auth/register", { method: "POST", body: form, auth: false });
+      if (data.needs_verification) {
+        setSentTo(data.email);
+        return;
+      }
       login(data.token, data.user);
       navigate(data.user.role === "donor" ? "/profile" : "/find-donors");
     } catch (err) {
@@ -45,6 +51,24 @@ export default function Register() {
   }
 
   const isDonor = form.role === "donor";
+
+  if (sentTo) {
+    return (
+      <div className="container auth-wrap">
+        <div className="auth-card reveal">
+          <div className="page-heading">
+            <div className="auth-icon"><Icon name="mail" size={26} /></div>
+            <h1>Check your email</h1>
+            <p>We sent a confirmation link to <b>{sentTo}</b>. Click it to activate your account.</p>
+          </div>
+          <div className="card form">
+            <p className="alert alert-info">Can't find it? Look in Spam or Promotions. The link works for 24 hours.</p>
+            <Link to="/login" className="btn btn-primary btn-block">Go to login</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container auth-wrap">
@@ -92,8 +116,8 @@ export default function Register() {
           </div>
 
           <div className="field span-2">
-            <label htmlFor="password">Password (at least 6 characters)</label>
-            <input id="password" name="password" type="password" minLength={6} value={form.password} onChange={handleChange} required />
+            <label htmlFor="password">Password (at least 8 characters)</label>
+            <PasswordInput id="password" name="password" autoComplete="new-password" minLength={8} value={form.password} onChange={handleChange} required />
           </div>
 
           {isDonor && (

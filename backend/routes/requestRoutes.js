@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import pool from "../config/db.js";
 import authMiddleware, { optionalAuth, requireRole } from "../middleware/authMiddleware.js";
-import { sendEmergencyEmail } from "../utils/email.js";
+import { sendEmergencyEmail, sendRequestEmail, sendAcceptedEmail, clientUrl } from "../utils/email.js";
 
 const router = express.Router();
 
@@ -45,6 +45,27 @@ const DONOR_SELECT = `
          CASE WHEN r.status = 'accepted' OR r.is_emergency = 1 THEN r.contact_number END AS contact_number
   FROM blood_requests r
   LEFT JOIN users su ON su.id = r.seeker_id`;
+
+// Emails for a new request: the chosen donor, or (open request) available donors with the same blood group,
+// same district first, at most 50. Never blocks or fails the request itself.
+async function notifyDonors({ donorId, bloodGroup, district, seekerId, info }) {
+  try {
+    const [donors] = donorId
+      ? await pool.query("SELECT email FROM users WHERE id = ? AND is_active = 1", [donorId])
+      : await pool.query(
+          `SELECT u.email FROM donor_profiles dp JOIN users u ON u.id = dp.user_id
+           WHERE dp.blood_group = ? AND dp.is_available = 1 AND u.is_active = 1 AND u.id <> ?
+           ORDER BY (dp.district = ?) DESC LIMIT 50`,
+          [bloodGroup, seekerId, district]
+        );
+    const link = `${clientUrl()}/donor-requests`;
+    const results = await Promise.allSettled(donors.map((d) => sendRequestEmail(d.email, info, link, Boolean(donorId))));
+    const failed = results.filter((x) => x.status === "rejected").length;
+    if (failed) console.error(`Request alert: ${failed} of ${donors.length} email(s) failed`);
+  } catch (err) {
+    console.error("Request alert failed:", err.message);
+  }
+}
 
 // POST /api/blood-requests   (create a request; donor_id is optional)
 router.post("/", authMiddleware, async (req, res) => {
@@ -113,6 +134,12 @@ router.post("/", authMiddleware, async (req, res) => {
         district, city, contact, requiredDate, message || null, status,
       ]
     );
+
+    // Email the donor(s) in the background so the seeker doesn't wait
+    notifyDonors({
+      donorId, bloodGroup, district, seekerId: req.user.id,
+      info: { blood_group: bloodGroup, units_needed: units, hospital_name: hospital, city, district, required_date: requiredDate },
+    });
 
     const [rows] = await pool.query(`${SEEKER_SELECT} WHERE r.id = ?`, [result.insertId]);
     res.status(201).json({
@@ -285,7 +312,7 @@ router.post("/emergency", optionalAuth, async (req, res) => {
     );
 
     // Email in the background so the seeker doesn't wait
-    const link = `${process.env.CLIENT_URL || "http://localhost:5173"}/donor-requests`;
+    const link = `${clientUrl()}/donor-requests`;
     const info = { blood_group: s.bloodGroup, units_needed: s.units, hospital_name: s.hospital, city: s.city,
                    district: s.district, contact_number: s.contact, requester_name: s.requester };
     Promise.allSettled(donors.map((d) => sendEmergencyEmail(d.email, info, link))).then((r) => {
@@ -404,6 +431,19 @@ router.patch("/:id/respond", authMiddleware, requireRole("donor"), async (req, r
       if (!claimed.affectedRows) return fail(res, 409, "Someone else already accepted this request.");
     } else {
       return fail(res, 400, "This request can't be answered right now.");
+    }
+
+    if (action === "accept" && request.seeker_id) {
+      pool
+        .query(
+          `SELECT su.email, su.full_name AS seeker_name, du.full_name AS donor_name
+           FROM users su, users du WHERE su.id = ? AND du.id = ?`,
+          [request.seeker_id, req.user.id]
+        )
+        .then(([r]) => {
+          if (r[0]) return sendAcceptedEmail(r[0].email, r[0].seeker_name, r[0].donor_name, request, `${clientUrl()}/my-requests`);
+        })
+        .catch((err) => console.error("Accepted email failed:", err.message));
     }
 
     res.json({

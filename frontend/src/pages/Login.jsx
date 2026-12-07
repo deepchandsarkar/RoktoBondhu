@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
+import PasswordInput from "../components/PasswordInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Login() {
@@ -12,6 +13,8 @@ export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [unverified, setUnverified] = useState(false);
+  const [info, setInfo] = useState("");
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -21,6 +24,8 @@ export default function Login() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+    setInfo("");
+    setUnverified(false);
     setLoading(true);
 
     try {
@@ -32,8 +37,19 @@ export default function Login() {
       else navigate(from && !from.startsWith("/admin") ? from : "/", { replace: true });
     } catch (err) {
       setError(err.message);
+      setUnverified(err.code === "EMAIL_NOT_VERIFIED");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function resend() {
+    setInfo("");
+    try {
+      const data = await api("/api/auth/resend-verification", { method: "POST", body: { email: form.email }, auth: false });
+      setInfo(data.message);
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -54,6 +70,12 @@ export default function Login() {
 
         <form className="card form" onSubmit={handleSubmit}>
           {error && <p className="alert alert-error">{error}</p>}
+          {unverified && (
+            <button type="button" className="btn btn-block" onClick={resend}>
+              Resend confirmation email
+            </button>
+          )}
+          {info && <p className="alert alert-success">{info}</p>}
 
           <div className="field">
             <label htmlFor="email">Email</label>
@@ -62,7 +84,7 @@ export default function Login() {
 
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" value={form.password} onChange={handleChange} required />
+            <PasswordInput id="password" name="password" autoComplete="current-password" value={form.password} onChange={handleChange} required />
           </div>
 
           <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
