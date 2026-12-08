@@ -8,13 +8,18 @@ import nodemailer from "nodemailer";
     EMAIL_FROM                                       optional, e.g. "RoktoBondhu <no-reply@yourdomain.com>"
                                                      (needed for Brevo / Resend / SendGrid; Gmail can leave it empty)
 
+  OR, if your host blocks SMTP ports (Render free plan does), send over HTTPS with Brevo's API:
+    BREVO_API_KEY                                    a Brevo "API key" (not the SMTP key)
+    EMAIL_FROM                                       a sender you verified in Brevo, REQUIRED in this mode
+  When BREVO_API_KEY is set it is used instead of SMTP.
+
   Without EMAIL_USER + EMAIL_PASS nothing is sent: links are printed in the server log instead,
   so local testing still works.
 */
 
 export const clientUrl = () => (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim().replace(/\/$/, "");
 
-export const emailConfigured = () => Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+export const emailConfigured = () => Boolean(process.env.BREVO_API_KEY || (process.env.EMAIL_USER && process.env.EMAIL_PASS));
 
 // Email verification is ON automatically when email sending is set up.
 // Force it with REQUIRE_EMAIL_VERIFICATION=true or switch it off with =false.
@@ -57,17 +62,49 @@ function layout(title, bodyHtml, button) {
 </div>`;
 }
 
+// "RoktoBondhu <no-reply@x.com>"  ->  { name: "RoktoBondhu", email: "no-reply@x.com" }
+function parseFrom() {
+  const raw = process.env.EMAIL_FROM || process.env.EMAIL_USER || "";
+  const m = raw.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].trim() || "RoktoBondhu", email: m[2].trim() };
+  return { name: "RoktoBondhu", email: raw.trim() };
+}
+
+// Sends over HTTPS (port 443), which every host allows
+async function sendViaBrevoApi({ to, subject, html }) {
+  const sender = parseFrom();
+  if (!sender.email.includes("@")) throw new Error("EMAIL_FROM must be set to the sender address you verified in Brevo");
+  const res = await fetch(process.env.BREVO_API_URL || "https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": process.env.BREVO_API_KEY, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender, to: [{ email: to }], subject, htmlContent: html }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Brevo API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
 async function send({ to, subject, html, devNote }) {
   if (!emailConfigured()) {
     console.log(`\n[DEV, email not configured] To: ${to}\nSubject: ${subject}\n${devNote || ""}\n`);
     return;
   }
-  await getTransporter().sendMail({
-    from: process.env.EMAIL_FROM || `"RoktoBondhu" <${process.env.EMAIL_USER}>`,
-    to,
-    subject,
-    html,
-  });
+  try {
+    if (process.env.BREVO_API_KEY) {
+      await sendViaBrevoApi({ to, subject, html });
+    } else {
+      await getTransporter().sendMail({
+        from: process.env.EMAIL_FROM || `"RoktoBondhu" <${process.env.EMAIL_USER}>`,
+        to,
+        subject,
+        html,
+      });
+    }
+    console.log(`Email sent: "${subject}" -> ${to}`);
+  } catch (err) {
+    // The real reason shows up in the Render logs (e.g. ETIMEDOUT = port blocked, 401 = wrong key)
+    console.error(`Email FAILED: "${subject}" -> ${to}: ${err.code || ""} ${err.message}`);
+    throw err;
+  }
 }
 
 export function sendVerificationEmail(to, name, link) {
