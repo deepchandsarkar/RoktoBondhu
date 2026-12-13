@@ -5,7 +5,7 @@ import crypto from "crypto";
 import pool from "../config/db.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import rateLimit from "express-rate-limit";
-import { sendResetEmail, sendVerificationEmail, verificationRequired, clientUrl } from "../utils/email.js";
+import { sendResetEmail, sendVerificationEmail, verificationRequired, emailConfigured, clientUrl } from "../utils/email.js";
 
 const router = express.Router();
 
@@ -103,19 +103,27 @@ router.post("/register", registerLimiter, async (req, res) => {
     // Real email addresses only: the user must click the link we email before they can log in
     if (verificationRequired()) {
       let sent = true;
-      try {
-        await issueVerification(user.id, email, fullName);
-      } catch (mailErr) {
+      if (!emailConfigured()) {
+        // Verification is forced on but no mail service is set up: nothing would
+        // actually be sent, so say so instead of claiming an email is on its way.
         sent = false;
-        console.error("Verification email failed:", mailErr.message);
+        console.error("Verification email NOT sent: email is not configured on the server (set BREVO_API_KEY + EMAIL_FROM, or EMAIL_USER + EMAIL_PASS).");
+      } else {
+        try {
+          await issueVerification(user.id, email, fullName);
+        } catch (mailErr) {
+          sent = false;
+          console.error("Verification email failed:", mailErr.code || "", mailErr.message);
+        }
       }
       return res.status(201).json({
         success: true,
         needs_verification: true,
+        email_sent: sent,
         email,
         message: sent
           ? "Account created. Check your email and click the confirmation link."
-          : "Account created, but we could not send the confirmation email. Use \"Resend\" on the login page in a minute.",
+          : "Your account was created, but the confirmation email could not be sent. This is a server email problem, not your fault. Please try Resend in a minute, or contact the admin if it keeps failing.",
       });
     }
 
@@ -281,6 +289,10 @@ router.post("/resend-verification", mailLimiter, async (req, res) => {
     );
     const u = rows[0];
     if (u && u.is_active && !u.email_verified) {
+      if (!emailConfigured()) {
+        console.error("Resend verification NOT sent: email is not configured on the server.");
+        return fail(res, 503, "Email sending is not set up on the server, so no confirmation email can be sent. Please contact the admin.");
+      }
       await issueVerification(u.id, u.email, u.full_name);
     }
     // Same answer either way, so nobody can probe which emails have accounts

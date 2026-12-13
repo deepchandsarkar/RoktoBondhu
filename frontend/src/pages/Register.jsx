@@ -23,7 +23,11 @@ export default function Register() {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [sentTo, setSentTo] = useState(""); // set when we emailed a confirmation link
+  const [sentTo, setSentTo] = useState(""); // set when a confirmation link is needed
+  const [emailSent, setEmailSent] = useState(true); // did the server actually send it?
+  const [serverMessage, setServerMessage] = useState("");
+  const [resendInfo, setResendInfo] = useState("");
+  const [resending, setResending] = useState(false);
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -39,6 +43,8 @@ export default function Register() {
       const data = await api("/api/auth/register", { method: "POST", body: form, auth: false });
       if (data.needs_verification) {
         setSentTo(data.email);
+        setEmailSent(data.email_sent !== false);
+        setServerMessage(data.message || "");
         return;
       }
       login(data.token, data.user);
@@ -52,17 +58,43 @@ export default function Register() {
 
   const isDonor = form.role === "donor";
 
+  async function resend() {
+    setResendInfo("");
+    setResending(true);
+    try {
+      const data = await api("/api/auth/resend-verification", { method: "POST", body: { email: sentTo }, auth: false });
+      setResendInfo(data.message);
+      setEmailSent(true);
+    } catch (err) {
+      setResendInfo(err.message);
+    } finally {
+      setResending(false);
+    }
+  }
+
   if (sentTo) {
     return (
       <div className="container auth-wrap">
         <div className="auth-card reveal">
           <div className="page-heading">
             <div className="auth-icon"><Icon name="mail" size={26} /></div>
-            <h1>Check your email</h1>
-            <p>We sent a confirmation link to <b>{sentTo}</b>. Click it to activate your account.</p>
+            <h1>{emailSent ? "Check your email" : "Email could not be sent"}</h1>
+            {emailSent ? (
+              <p>We sent a confirmation link to <b>{sentTo}</b>. Click it to activate your account.</p>
+            ) : (
+              <p>Your account was created for <b>{sentTo}</b>, but no confirmation email was sent.</p>
+            )}
           </div>
           <div className="card form">
-            <p className="alert alert-info">Can't find it? Look in Spam or Promotions. The link works for 24 hours.</p>
+            {emailSent ? (
+              <p className="alert alert-info">Can't find it? Look in Spam or Promotions. The link works for 24 hours.</p>
+            ) : (
+              <p className="alert alert-error">{serverMessage || "The confirmation email could not be sent. Please try Resend, or contact the admin."}</p>
+            )}
+            {resendInfo && <p className="alert alert-info">{resendInfo}</p>}
+            <button type="button" className="btn btn-block" onClick={resend} disabled={resending}>
+              {resending ? "Sending..." : "Resend confirmation email"}
+            </button>
             <Link to="/login" className="btn btn-primary btn-block">Go to login</Link>
           </div>
         </div>
