@@ -62,15 +62,6 @@ export default async function migrate() {
   if (!(await hasIndex("users", "idx_users_google_id"))) {
     await run("users.google_id unique", "ALTER TABLE users ADD UNIQUE INDEX idx_users_google_id (google_id)");
   }
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS email_verifications (
-      id         INT AUTO_INCREMENT PRIMARY KEY,
-      user_id    INT NOT NULL,
-      token_hash CHAR(64) NOT NULL,
-      expires_at DATETIME NOT NULL,
-      INDEX idx_token (token_hash),
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    )`);
 
   // blood_requests: emergency requests without an account
   const seeker = await columnType("blood_requests", "seeker_id");

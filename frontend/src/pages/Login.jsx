@@ -14,8 +14,6 @@ export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [unverified, setUnverified] = useState(false);
-  const [info, setInfo] = useState("");
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -25,8 +23,6 @@ export default function Login() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
-    setInfo("");
-    setUnverified(false);
     setLoading(true);
 
     try {
@@ -38,7 +34,6 @@ export default function Login() {
       else navigate(from && !from.startsWith("/admin") ? from : "/", { replace: true });
     } catch (err) {
       setError(err.message);
-      setUnverified(err.code === "EMAIL_NOT_VERIFIED");
     } finally {
       setLoading(false);
     }
@@ -46,8 +41,6 @@ export default function Login() {
 
   async function handleGoogle(credential) {
     setError("");
-    setInfo("");
-    setUnverified(false);
     setLoading(true);
     try {
       const data = await api("/api/auth/google", { method: "POST", body: { credential }, auth: false });
@@ -59,16 +52,6 @@ export default function Login() {
       setError(err.message);
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function resend() {
-    setInfo("");
-    try {
-      const data = await api("/api/auth/resend-verification", { method: "POST", body: { email: form.email }, auth: false });
-      setInfo(data.message);
-    } catch (err) {
-      setError(err.message);
     }
   }
 
@@ -89,12 +72,6 @@ export default function Login() {
 
         <form className="card form" onSubmit={handleSubmit}>
           {error && <p className="alert alert-error">{error}</p>}
-          {unverified && (
-            <button type="button" className="btn btn-block" onClick={resend}>
-              Resend confirmation email
-            </button>
-          )}
-          {info && <p className="alert alert-success">{info}</p>}
 
           <div className="field">
             <label htmlFor="email">Email</label>
@@ -114,7 +91,6 @@ export default function Login() {
           <GoogleButton onCredential={handleGoogle} text="signin_with" />
 
           <p className="form-links">
-            <Link to="/forgot-password">Forgot password?</Link>
             <span>
               New here? <Link to="/register">Create an account</Link>
             </span>
