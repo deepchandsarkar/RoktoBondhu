@@ -4,6 +4,8 @@ import { api } from "../../api.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import Icon from "../../components/Icons.jsx";
 import Modal, { ConfirmDialog } from "../../components/Modal.jsx";
+import DatePicker from "../../components/DatePicker.jsx";
+import { DISTRICTS } from "../../data/districts.js";
 import { EVENT_TYPES, isPast, splitDate, timeRange, typeInfo } from "../../data/events.js";
 
 const EMPTY = {
@@ -77,7 +79,7 @@ function EventForm({ initial, onSaved, onClose }) {
 
           <div className="field">
             <label htmlFor="ev-date">Date</label>
-            <input id="ev-date" type="date" value={form.event_date} onChange={set("event_date")} required />
+            <DatePicker id="ev-date" name="event_date" value={form.event_date} onChange={set("event_date")} required />
           </div>
 
           <div className="field">
@@ -102,7 +104,8 @@ function EventForm({ initial, onSaved, onClose }) {
 
           <div className="field">
             <label htmlFor="ev-district">District</label>
-            <input id="ev-district" value={form.district} onChange={set("district")} required />
+            <input id="ev-district" value={form.district} onChange={set("district")} list="bd-districts" autoComplete="off" required />
+            <datalist id="bd-districts">{DISTRICTS.map((d) => <option key={d} value={d} />)}</datalist>
           </div>
 
           <div className="field">
