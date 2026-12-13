@@ -54,8 +54,13 @@ export default async function migrate() {
     await pool.query("UPDATE users SET email_verified = 1");
   }
   // users: Google sign-in (links a Google account to the user)
+  // Column and unique index are added separately: some MySQL-compatible
+  // databases (e.g. TiDB) reject ADD COLUMN ... UNIQUE in one statement.
   if (!(await hasColumn("users", "google_id"))) {
-    await run("users.google_id", "ALTER TABLE users ADD COLUMN google_id VARCHAR(255) NULL UNIQUE AFTER email_verified");
+    await run("users.google_id", "ALTER TABLE users ADD COLUMN google_id VARCHAR(255) NULL AFTER email_verified");
+  }
+  if (!(await hasIndex("users", "idx_users_google_id"))) {
+    await run("users.google_id unique", "ALTER TABLE users ADD UNIQUE INDEX idx_users_google_id (google_id)");
   }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS email_verifications (
