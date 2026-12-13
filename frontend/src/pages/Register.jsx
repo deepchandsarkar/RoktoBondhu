@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DISTRICTS } from "../data/districts.js";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
@@ -188,7 +189,8 @@ export default function Register() {
 
               <div className="field">
                 <label htmlFor="district">District</label>
-                <input id="district" name="district" type="text" value={form.district} onChange={handleChange} required />
+                <input id="district" name="district" type="text" value={form.district} onChange={handleChange} list="bd-districts" autoComplete="off" required />
+                <datalist id="bd-districts">{DISTRICTS.map((d) => <option key={d} value={d} />)}</datalist>
               </div>
 
               <div className="field">

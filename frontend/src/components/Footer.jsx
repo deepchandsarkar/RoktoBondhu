@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import Logo from "./Logo.jsx";
 
 // Small one-row footer with a short message. <main> is at least one screen tall,
@@ -10,7 +11,7 @@ export default function Footer() {
         <p className="footer-message">
           Every drop counts. Thank you for being someone's <span>RoktoBondhu</span> ❤
         </p>
-        <span className="footer-copy">© {new Date().getFullYear()} RoktoBondhu</span>
+        <span className="footer-copy">© {new Date().getFullYear()} RoktoBondhu · <Link to="/privacy">Privacy</Link></span>
       </div>
     </footer>
   );

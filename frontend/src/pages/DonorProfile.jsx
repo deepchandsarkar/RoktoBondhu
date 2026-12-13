@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DISTRICTS } from "../data/districts.js";
 import { api } from "../api.js";
 import PageHeader from "../components/PageHeader.jsx";
 import DatePicker from "../components/DatePicker.jsx";
@@ -166,7 +167,8 @@ export default function DonorProfile() {
 
                 <div className="field">
                   <label htmlFor="district">District</label>
-                  <input id="district" name="district" type="text" value={formData.district} onChange={handleChange} required />
+                  <input id="district" name="district" type="text" value={formData.district} onChange={handleChange} list="bd-districts" autoComplete="off" required />
+                  <datalist id="bd-districts">{DISTRICTS.map((d) => <option key={d} value={d} />)}</datalist>
                 </div>
 
                 <div className="field">

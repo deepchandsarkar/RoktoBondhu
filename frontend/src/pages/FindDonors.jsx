@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import PageHeader from "../components/PageHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
+import { DISTRICTS } from "../data/districts.js";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
@@ -70,7 +71,12 @@ export default function FindDonors() {
               placeholder="e.g. Mirpur, Dhaka"
               value={filters.location}
               onChange={(e) => setFilters((f) => ({ ...f, location: e.target.value }))}
+              list="bd-districts"
+              autoComplete="off"
             />
+            <datalist id="bd-districts">
+              {DISTRICTS.map((d) => <option key={d} value={d} />)}
+            </datalist>
           </div>
 
           <button type="submit" className="btn btn-primary">Search Donors</button>
