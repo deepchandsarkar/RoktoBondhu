@@ -41,7 +41,7 @@ router.get("/", async (req, res) => {
     const bloodGroup = text(req.query.blood_group);
     const location = text(req.query.location);
 
-    const where = ["u.is_active = 1"]; // blocked accounts never show up
+    const where = ["u.is_active = 1 AND u.email_verified = 1"]; // blocked accounts never show up
     const params = [];
 
     if (bloodGroup) {
@@ -158,7 +158,7 @@ router.get("/:userId", async (req, res) => {
     const id = Number(req.params.userId);
     if (!Number.isInteger(id)) return fail(res, 400, "Invalid donor.");
 
-    const [rows] = await pool.query(`${PUBLIC_SELECT} WHERE u.id = ? AND u.is_active = 1`, [id]);
+    const [rows] = await pool.query(`${PUBLIC_SELECT} WHERE u.id = ? AND u.is_active = 1 AND u.email_verified = 1`, [id]);
     if (!rows.length) return fail(res, 404, "Donor not found.");
 
     res.json({ success: true, donor: { ...rows[0], is_available: Boolean(rows[0].is_available) } });

@@ -80,7 +80,7 @@ router.post("/", authMiddleware, async (req, res) => {
       if (donorId === req.user.id) return fail(res, 400, "You can't request yourself.");
 
       const [donors] = await pool.query(
-        "SELECT dp.blood_group, dp.is_available FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE dp.user_id = ? AND u.is_active = 1",
+        "SELECT dp.blood_group, dp.is_available FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE dp.user_id = ? AND u.is_active = 1 AND u.email_verified = 1",
         [donorId]
       );
       if (!donors.length) return fail(res, 404, "Donor not found.");
@@ -160,7 +160,7 @@ router.get("/open", authMiddleware, requireRole("donor"), async (req, res) => {
       `${DONOR_SELECT}
        JOIN donor_profiles me ON me.user_id = ?
        WHERE r.status = 'open'
-         AND (su.id IS NULL OR su.is_active = 1)
+         AND (su.id IS NULL OR su.is_active = 1 AND su.email_verified = 1)
          AND r.blood_group = me.blood_group
          AND (r.seeker_id IS NULL OR r.seeker_id <> me.user_id)
          AND (r.required_date >= CURDATE() OR (r.is_emergency = 1 AND r.created_at >= NOW() - INTERVAL 2 DAY))
@@ -232,7 +232,7 @@ router.post("/emergency/donors", optionalAuth, async (req, res) => {
               (dp.city = ?) AS same_city
        FROM donor_profiles dp
        JOIN users u ON u.id = dp.user_id
-       WHERE dp.blood_group = ? AND dp.is_available = 1 AND u.is_active = 1
+       WHERE dp.blood_group = ? AND dp.is_available = 1 AND u.is_active = 1 AND u.email_verified = 1
          AND (? IS NULL OR u.id <> ?)
        ORDER BY same_district DESC, same_city DESC, u.full_name ASC
        LIMIT 50`,
@@ -264,7 +264,7 @@ router.post("/emergency", optionalAuth, async (req, res) => {
     // Who gets alerted
     const [donors] = await pool.query(
       `SELECT u.id, u.email, u.full_name FROM donor_profiles dp JOIN users u ON u.id = dp.user_id
-       WHERE dp.blood_group = ? AND dp.is_available = 1 AND u.is_active = 1
+       WHERE dp.blood_group = ? AND dp.is_available = 1 AND u.is_active = 1 AND u.email_verified = 1
          AND (? IS NULL OR u.id = ?)
          AND (? IS NULL OR u.id <> ?)
        ORDER BY (dp.district = ?) DESC
@@ -306,7 +306,7 @@ router.get("/track/:code", async (req, res) => {
               du.full_name AS donor_name,
               du.phone AS donor_phone,
               (SELECT COUNT(*) FROM donor_profiles dp JOIN users u ON u.id = dp.user_id
-                WHERE dp.blood_group = r.blood_group AND dp.is_available = 1 AND u.is_active = 1) AS matching_donors
+                WHERE dp.blood_group = r.blood_group AND dp.is_available = 1 AND u.is_active = 1 AND u.email_verified = 1) AS matching_donors
        FROM blood_requests r
        LEFT JOIN users du ON du.id = r.donor_id
        WHERE r.tracking_code = ?`,

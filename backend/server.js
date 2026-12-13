@@ -45,15 +45,15 @@ app.get("/api/stats", async (req, res) => {
   try {
     const [[row]] = await pool.query(`
       SELECT
-        (SELECT COUNT(*) FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE u.is_active = 1) AS donors,
-        (SELECT COUNT(*) FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE u.is_active = 1 AND dp.is_available = 1) AS available,
+        (SELECT COUNT(*) FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE u.is_active = 1 AND u.email_verified = 1) AS donors,
+        (SELECT COUNT(*) FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE u.is_active = 1 AND u.email_verified = 1 AND dp.is_available = 1) AS available,
         (SELECT COUNT(*) FROM blood_requests WHERE status = 'accepted') AS matched,
         (SELECT COUNT(*) FROM events WHERE status = 'upcoming' AND event_date >= CURDATE()) AS upcoming_events`);
     // Available donors per blood group, for the home page quick panel
     const [groups] = await pool.query(`
       SELECT dp.blood_group, COUNT(*) AS n
       FROM donor_profiles dp JOIN users u ON u.id = dp.user_id
-      WHERE u.is_active = 1 AND dp.is_available = 1
+      WHERE u.is_active = 1 AND u.email_verified = 1 AND dp.is_available = 1
       GROUP BY dp.blood_group`);
     const n = (v) => Number(v || 0);
     res.json({
