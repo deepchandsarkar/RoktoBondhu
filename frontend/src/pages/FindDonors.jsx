@@ -123,7 +123,7 @@ export default function FindDonors() {
                     state={user ? undefined : { from: `/create-request?donor=${d.user_id}` }}
                     className="btn btn-primary btn-block btn-sm"
                   >
-                    Request Blood
+                    Request for Blood
                   </Link>
                 )}
               </div>

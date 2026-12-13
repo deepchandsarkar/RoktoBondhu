@@ -67,7 +67,7 @@ export default function DonorDetails() {
             state={user ? undefined : { from: `/create-request?donor=${donor.user_id}` }}
             className="btn btn-primary btn-block"
           >
-            Request Blood
+            Request for Blood
           </Link>
         )}
       </div>
