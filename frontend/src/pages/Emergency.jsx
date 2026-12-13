@@ -73,10 +73,10 @@ export default function Emergency() {
   // Logged in? Fill name + phone from the account automatically
   useEffect(() => {
     if (!user) return;
-    setForm((f) => ({ ...f, requester_name: f.requester_name || user.full_name || "" }));
+    setForm((f) => ({ ...f, requester_name: user.full_name || f.requester_name }));
     api("/api/auth/me")
       .then((d) => {
-        if (d.user?.phone) setForm((f) => ({ ...f, contact_number: f.contact_number || d.user.phone }));
+        if (d.user?.phone) setForm((f) => ({ ...f, contact_number: d.user.phone }));
       })
       .catch(() => {});
   }, [user]);
@@ -274,6 +274,27 @@ export default function Emergency() {
 
             <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={loading}>
               {loading ? <span className="spinner" /> : <><Icon name="search" size={18} /> Find matching donors</>}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ alignSelf: "center" }}
+              onClick={() => {
+                localStorage.removeItem("emergencyForm");
+                setForm({
+                  requester_name: user?.full_name || "",
+                  contact_number: "",
+                  blood_group: "",
+                  units_needed: 1,
+                  patient_name: "",
+                  hospital_name: "",
+                  district: "",
+                  city: "",
+                  additional_message: "",
+                });
+              }}
+            >
+              Clear saved details
             </button>
           </form>
         )}
