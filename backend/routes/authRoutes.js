@@ -63,7 +63,15 @@ router.post("/register", registerLimiter, async (req, res) => {
       if (!district || !city) return fail(res, 400, "Please enter your district and city.");
     }
 
-    const [existing] = await conn.query("SELECT id FROM users WHERE email = ?", [email]);
+    const [existing] = await conn.query("SELECT id, email_verified FROM users WHERE email = ?", [email]);
+    if (existing.length && !existing[0].email_verified) {
+      return res.status(409).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        email,
+        message: "This email already signed up but is not verified yet. Verify it with Google to finish.",
+      });
+    }
     if (existing.length) return fail(res, 409, "An account with this email already exists.");
 
     const hash = await bcrypt.hash(password, 10);
@@ -71,7 +79,7 @@ router.post("/register", registerLimiter, async (req, res) => {
     await conn.beginTransaction();
 
     const [result] = await conn.query(
-      "INSERT INTO users (full_name, email, phone, password_hash, role, email_verified) VALUES (?, ?, ?, ?, ?, 1)",
+      "INSERT INTO users (full_name, email, phone, password_hash, role, email_verified) VALUES (?, ?, ?, ?, ?, 0)",
       [fullName, email, phone, hash, role]
     );
 
@@ -84,13 +92,13 @@ router.post("/register", registerLimiter, async (req, res) => {
 
     await conn.commit();
 
-    const user = { id: result.insertId, full_name: fullName, email, role };
-
+    // Account exists but is not usable until the email is verified with Google
+    // (the frontend shows a "Verify with Google" step right after this).
     res.status(201).json({
       success: true,
-      message: "Account created successfully!",
-      token: signToken(user),
-      user,
+      needs_verification: true,
+      email,
+      message: "Account created. Verify your email with Google to finish.",
     });
   } catch (err) {
     await conn.rollback();
@@ -111,7 +119,7 @@ router.post("/login", loginLimiter, async (req, res) => {
     if (!email || !password) return fail(res, 400, "Enter your email and password.");
 
     const [rows] = await pool.query(
-      "SELECT id, full_name, email, role, is_active, password_hash FROM users WHERE email = ?",
+      "SELECT id, full_name, email, role, is_active, email_verified, password_hash FROM users WHERE email = ?",
       [email]
     );
 
@@ -119,6 +127,14 @@ router.post("/login", loginLimiter, async (req, res) => {
     const ok = user && (await bcrypt.compare(password, user.password_hash));
     if (!ok) return fail(res, 401, "Incorrect email or password.");
     if (!user.is_active) return fail(res, 403, "Your account has been blocked by an admin.");
+    if (!user.email_verified) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        email: user.email,
+        message: "Your email is not verified yet. Verify it with Google to continue.",
+      });
+    }
 
     res.json({ success: true, message: "Logged in.", token: signToken(user), user: publicUser(user) });
   } catch (err) {
@@ -127,11 +143,11 @@ router.post("/login", loginLimiter, async (req, res) => {
   }
 });
 
-// POST /api/auth/google   { credential, role?, phone?, blood_group?, district?, city? }
-// Sign in / sign up with Google. The frontend sends Google's ID token; we verify it
-// with Google, then issue our normal JWT. Existing accounts with the same email are
-// linked (and marked verified, since Google already verified the address), so this
-// also rescues accounts stuck waiting for a confirmation email.
+// POST /api/auth/google   { credential, verify_email?, role?, phone?, blood_group?, district?, city? }
+// Sign in / sign up / verify email with Google. The frontend sends Google's ID token;
+// we verify it with Google, then issue our normal JWT. Existing accounts with the same
+// email are linked and marked verified, since Google already verified the address —
+// this is also how a normal sign-up finishes its email verification.
 // New accounts need the same extra details as normal registration (phone, and for
 // donors blood group + district + city) because Google does not provide them.
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -158,6 +174,10 @@ router.post("/google", loginLimiter, async (req, res) => {
       return fail(res, 401, "Your Google email is not verified.");
     }
     const email = payload.email.toLowerCase();
+    const verifyEmail = text(req.body.verify_email).toLowerCase();
+    if (verifyEmail && verifyEmail !== email) {
+      return fail(res, 400, `That Google account is ${email}, but this account signed up with ${verifyEmail}. Please choose the same email in Google.`);
+    }
     const googleId = payload.sub;
     const fullName = text(payload.name) || email.split("@")[0];
 

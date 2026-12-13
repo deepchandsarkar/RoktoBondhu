@@ -14,6 +14,7 @@ export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [verifyEmail, setVerifyEmail] = useState("");
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -33,6 +34,7 @@ export default function Login() {
       if (data.user.role === "admin") navigate(from?.startsWith("/admin") ? from : "/admin", { replace: true });
       else navigate(from && !from.startsWith("/admin") ? from : "/", { replace: true });
     } catch (err) {
+      if (err.code === "EMAIL_NOT_VERIFIED") setVerifyEmail(form.email.trim().toLowerCase());
       setError(err.message);
     } finally {
       setLoading(false);
@@ -43,7 +45,7 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
-      const data = await api("/api/auth/google", { method: "POST", body: { credential }, auth: false });
+      const data = await api("/api/auth/google", { method: "POST", body: verifyEmail ? { credential, verify_email: verifyEmail } : { credential }, auth: false });
       login(data.token, data.user);
       const from = location.state?.from;
       if (data.user.role === "admin") navigate(from?.startsWith("/admin") ? from : "/admin", { replace: true });
@@ -87,6 +89,11 @@ export default function Login() {
             {loading ? <span className="spinner" /> : "Log in"}
           </button>
 
+          {verifyEmail && (
+            <p className="alert alert-error">
+              Verify <b>{verifyEmail}</b> with the Google button below — choose the same email in the popup.
+            </p>
+          )}
           <p style={{ textAlign: "center", margin: "14px 0 8px", opacity: 0.7 }}>or</p>
           <GoogleButton onCredential={handleGoogle} text="signin_with" />
 

@@ -24,6 +24,7 @@ export default function Register() {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [verifyEmail, setVerifyEmail] = useState("");
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -37,9 +38,17 @@ export default function Register() {
 
     try {
       const data = await api("/api/auth/register", { method: "POST", body: form, auth: false });
+      if (data.needs_verification) {
+        setVerifyEmail(data.email);
+        return;
+      }
       login(data.token, data.user);
       navigate(data.user.role === "donor" ? "/profile" : "/find-donors");
     } catch (err) {
+      if (err.code === "EMAIL_NOT_VERIFIED") {
+        setVerifyEmail(form.email.trim().toLowerCase());
+        return;
+      }
       setError(err.message);
     } finally {
       setLoading(false);
@@ -48,6 +57,23 @@ export default function Register() {
 
   async function handleGoogle(credential) {
     setError("");
+    if (verifyEmail) {
+      setLoading(true);
+      try {
+        const data = await api("/api/auth/google", {
+          method: "POST",
+          body: { credential, verify_email: verifyEmail },
+          auth: false,
+        });
+        login(data.token, data.user);
+        navigate(data.user.role === "donor" ? "/profile" : "/find-donors");
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     // Google gives name + verified email, but not phone / blood group / area,
     // so those still come from the form above.
     if (!form.phone) {
@@ -92,6 +118,21 @@ export default function Register() {
         <p>Join RoktoBondhu as a donor or as someone who needs blood.</p>
       </div>
 
+      {verifyEmail ? (
+        <div className="card form">
+          {error && <p className="alert alert-error">{error}</p>}
+          <p>
+            Account created for <b>{verifyEmail}</b>. One last step: verify this email
+            with Google. Choose the same email in the Google popup.
+          </p>
+          <GoogleButton onCredential={handleGoogle} text="continue_with" />
+          <p className="form-links">
+            <span>
+              Wrong email? <button type="button" style={{ background: "none", border: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", font: "inherit" }} onClick={() => setVerifyEmail("")}>Go back</button>
+            </span>
+          </p>
+        </div>
+      ) : (
       <form className="card form" onSubmit={handleSubmit}>
         {error && <p className="alert alert-error">{error}</p>}
 
@@ -173,6 +214,7 @@ export default function Register() {
           </span>
         </p>
       </form>
+      )}
       </div>
     </div>
   );
