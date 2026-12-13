@@ -5,6 +5,7 @@ import { useToast } from "../context/ToastContext.jsx";
 import Icon from "../components/Icons.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import { BLOOD_GROUPS, CAN_RECEIVE_FROM } from "../data/blood.js";
+import { DISTRICTS } from "../data/districts.js";
 
 const POLL_MS = 15000;
 
@@ -53,6 +54,8 @@ export default function Emergency() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(null); // donor id (or "all") being sent to
+  const [locating, setLocating] = useState(false);
+  const [areaFilter, setAreaFilter] = useState("all"); // all | area | district
 
   // Requests sent from this device: { [donorId or "all"]: { code, status, donor_name } }
   const [sent, setSent] = useState(() => load("emergencySent", {}));
@@ -60,6 +63,23 @@ export default function Emergency() {
   sentRef.current = sent;
 
   useEffect(() => save("emergencySent", sent), [sent]);
+
+  // Remember everything typed here, so name/phone/hospital are never asked twice
+  useEffect(() => {
+    const { additional_message, patient_name, ...keep } = form;
+    save("emergencyForm", keep);
+  }, [form]);
+
+  // Logged in? Fill name + phone from the account automatically
+  useEffect(() => {
+    if (!user) return;
+    setForm((f) => ({ ...f, requester_name: f.requester_name || user.full_name || "" }));
+    api("/api/auth/me")
+      .then((d) => {
+        if (d.user?.phone) setForm((f) => ({ ...f, contact_number: f.contact_number || d.user.phone }));
+      })
+      .catch(() => {});
+  }, [user]);
 
   // Keep the status of sent requests up to date (accepted / declined)
   useEffect(() => {
@@ -129,6 +149,43 @@ export default function Emergency() {
     }
   }
 
+  // Fill district + area from the device GPS (OpenStreetMap reverse geocoding)
+  function useMyLocation() {
+    if (!navigator.geolocation) return setError("Location is not supported on this device. Type your district and area instead.");
+    setLocating(true);
+    setError("");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const r = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=14&addressdetails=1&accept-language=en`
+          );
+          const d = await r.json();
+          const a = d.address || {};
+          const district = (a.state_district || a.county || "").replace(/\s+(District|Upazila)$/i, "");
+          const area = a.suburb || a.neighbourhood || a.city || a.town || a.village || a.county?.replace(/\s+Upazila$/i, "") || "";
+          if (!district && !area) throw new Error("not found");
+          setForm((f) => ({ ...f, district: district || f.district, city: area || f.city }));
+          toast(`Location found: ${area ? area + ", " : ""}${district}`);
+        } catch {
+          setError("Could not find your location automatically. Type your district and area instead.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        setError("Location permission was denied. Type your district and area instead.");
+      },
+      { timeout: 10000 }
+    );
+  }
+
+  const visibleDonors = donors.filter((d) =>
+    areaFilter === "area" ? d.same_city : areaFilter === "district" ? d.same_district : true
+  );
+
   const compatible = form.blood_group ? CAN_RECEIVE_FROM[form.blood_group].filter((g) => g !== form.blood_group) : [];
 
   return (
@@ -180,9 +237,17 @@ export default function Emergency() {
                 <input id="em-hospital" value={form.hospital_name} onChange={set("hospital_name")}
                   placeholder="e.g. Dhaka Medical College Hospital" required />
               </div>
+              <div className="field span-2">
+                <button type="button" className="btn btn-outline btn-block" onClick={useMyLocation} disabled={locating}>
+                  {locating ? <span className="spinner" /> : <><Icon name="pin" size={16} /> Use my location</>}
+                </button>
+              </div>
               <div className="field">
                 <label htmlFor="em-district">District *</label>
-                <input id="em-district" value={form.district} onChange={set("district")} placeholder="e.g. Dhaka" required />
+                <input id="em-district" value={form.district} onChange={set("district")} placeholder="e.g. Dhaka" list="bd-districts" autoComplete="off" required />
+                <datalist id="bd-districts">
+                  {DISTRICTS.map((d) => <option key={d} value={d} />)}
+                </datalist>
               </div>
               <div className="field">
                 <label htmlFor="em-city">Area *</label>
@@ -255,8 +320,29 @@ export default function Emergency() {
               </div>
             )}
 
+            {donors.length > 0 && (
+              <div className="chips" style={{ marginBottom: 16 }}>
+                <button type="button" className={`chip${areaFilter === "all" ? " active" : ""}`} onClick={() => setAreaFilter("all")}>
+                  All donors ({donors.length})
+                </button>
+                <button type="button" className={`chip${areaFilter === "area" ? " active" : ""}`} onClick={() => setAreaFilter("area")}>
+                  Same area ({donors.filter((d) => d.same_city).length})
+                </button>
+                <button type="button" className={`chip${areaFilter === "district" ? " active" : ""}`} onClick={() => setAreaFilter("district")}>
+                  Same district ({donors.filter((d) => d.same_district).length})
+                </button>
+              </div>
+            )}
+
+            {donors.length > 0 && visibleDonors.length === 0 && (
+              <div className="empty">
+                <h3>No donor in this filter</h3>
+                <p>Try "All donors" — donors from nearby districts can still help.</p>
+              </div>
+            )}
+
             <div className="donor-grid">
-              {donors.map((d, i) => {
+              {visibleDonors.map((d, i) => {
                 const s = sent[String(d.user_id)];
                 return (
                   <div className={`card donor-card emergency-donor reveal${s?.status === "accepted" ? " is-accepted" : ""}`}
