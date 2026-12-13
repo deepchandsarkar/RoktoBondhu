@@ -38,7 +38,7 @@ export default function Emergency() {
   const toast = useToast();
 
   const [form, setForm] = useState(() => ({
-    requester_name: user?.full_name || "",
+    requester_name: "",
     contact_number: "",
     blood_group: "",
     units_needed: 1,
@@ -47,7 +47,6 @@ export default function Emergency() {
     district: "",
     city: "",
     additional_message: "",
-    ...load("emergencyForm", {}),
   }));
   const [step, setStep] = useState("details"); // "details" -> "donors"
   const [donors, setDonors] = useState([]);
@@ -64,22 +63,8 @@ export default function Emergency() {
 
   useEffect(() => save("emergencySent", sent), [sent]);
 
-  // Remember everything typed here, so name/phone/hospital are never asked twice
-  useEffect(() => {
-    const { additional_message, patient_name, ...keep } = form;
-    save("emergencyForm", keep);
-  }, [form]);
-
-  // Logged in? Fill name + phone from the account automatically
-  useEffect(() => {
-    if (!user) return;
-    setForm((f) => ({ ...f, requester_name: user.full_name || f.requester_name }));
-    api("/api/auth/me")
-      .then((d) => {
-        if (d.user?.phone) setForm((f) => ({ ...f, contact_number: d.user.phone }));
-      })
-      .catch(() => {});
-  }, [user]);
+  // Always start fresh: forget any details saved by older versions
+  useEffect(() => { localStorage.removeItem("emergencyForm"); }, []);
 
   // Keep the status of sent requests up to date (accepted / declined)
   useEffect(() => {
@@ -116,8 +101,6 @@ export default function Emergency() {
     if (!form.blood_group) return setError("Pick the blood group needed.");
     setLoading(true);
     try {
-      const { additional_message, patient_name, ...keep } = form;
-      save("emergencyForm", keep); // remember name, phone, hospital for next time
       const d = await api("/api/blood-requests/emergency/donors", { method: "POST", body: form });
       setDonors(d.donors);
       setStep("donors");
@@ -274,27 +257,6 @@ export default function Emergency() {
 
             <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={loading}>
               {loading ? <span className="spinner" /> : <><Icon name="search" size={18} /> Find matching donors</>}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ alignSelf: "center" }}
-              onClick={() => {
-                localStorage.removeItem("emergencyForm");
-                setForm({
-                  requester_name: user?.full_name || "",
-                  contact_number: "",
-                  blood_group: "",
-                  units_needed: 1,
-                  patient_name: "",
-                  hospital_name: "",
-                  district: "",
-                  city: "",
-                  additional_message: "",
-                });
-              }}
-            >
-              Clear saved details
             </button>
           </form>
         )}
