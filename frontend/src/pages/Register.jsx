@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
+import GoogleButton from "../components/GoogleButton.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -47,6 +48,41 @@ export default function Register() {
         setServerMessage(data.message || "");
         return;
       }
+      login(data.token, data.user);
+      navigate(data.user.role === "donor" ? "/profile" : "/find-donors");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogle(credential) {
+    setError("");
+    // Google gives name + verified email, but not phone / blood group / area,
+    // so those still come from the form above.
+    if (!form.phone) {
+      setError("Add your phone number above first, then tap Continue with Google again.");
+      return;
+    }
+    if (form.role === "donor" && (!form.blood_group || !form.district || !form.city)) {
+      setError("Donors: choose your blood group and add district + city above first, then tap Continue with Google again.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const data = await api("/api/auth/google", {
+        method: "POST",
+        body: {
+          credential,
+          role: form.role,
+          phone: form.phone,
+          blood_group: form.blood_group,
+          district: form.district,
+          city: form.city,
+        },
+        auth: false,
+      });
       login(data.token, data.user);
       navigate(data.user.role === "donor" ? "/profile" : "/find-donors");
     } catch (err) {
@@ -180,6 +216,11 @@ export default function Register() {
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
           {loading ? "Creating account..." : "Create account"}
         </button>
+
+        <p style={{ textAlign: "center", margin: "14px 0 8px", opacity: 0.7 }}>
+          or sign up with Google (fill phone{form.role === "donor" ? ", blood group, district and city" : ""} above first)
+        </p>
+        <GoogleButton onCredential={handleGoogle} text="signup_with" />
 
         <p className="form-links">
           <span>
