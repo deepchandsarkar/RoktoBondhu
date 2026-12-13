@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import Icon from "../components/Icons.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
+import GoogleButton from "../components/GoogleButton.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Login() {
@@ -38,6 +39,24 @@ export default function Login() {
     } catch (err) {
       setError(err.message);
       setUnverified(err.code === "EMAIL_NOT_VERIFIED");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogle(credential) {
+    setError("");
+    setInfo("");
+    setUnverified(false);
+    setLoading(true);
+    try {
+      const data = await api("/api/auth/google", { method: "POST", body: { credential }, auth: false });
+      login(data.token, data.user);
+      const from = location.state?.from;
+      if (data.user.role === "admin") navigate(from?.startsWith("/admin") ? from : "/admin", { replace: true });
+      else navigate(from && !from.startsWith("/admin") ? from : "/", { replace: true });
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -90,6 +109,9 @@ export default function Login() {
           <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
             {loading ? <span className="spinner" /> : "Log in"}
           </button>
+
+          <p style={{ textAlign: "center", margin: "14px 0 8px", opacity: 0.7 }}>or</p>
+          <GoogleButton onCredential={handleGoogle} text="signin_with" />
 
           <p className="form-links">
             <Link to="/forgot-password">Forgot password?</Link>

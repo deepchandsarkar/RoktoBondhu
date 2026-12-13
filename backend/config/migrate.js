@@ -53,6 +53,10 @@ export default async function migrate() {
     await run("users.email_verified", "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active");
     await pool.query("UPDATE users SET email_verified = 1");
   }
+  // users: Google sign-in (links a Google account to the user)
+  if (!(await hasColumn("users", "google_id"))) {
+    await run("users.google_id", "ALTER TABLE users ADD COLUMN google_id VARCHAR(255) NULL UNIQUE AFTER email_verified");
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS email_verifications (
       id         INT AUTO_INCREMENT PRIMARY KEY,
