@@ -1,248 +1,160 @@
-# RoktoBondhu: fresh start
+# RoktoBondhu 🩸
 
-A blood donor network. Donors register and keep their availability updated.
-Seekers search donors, send a request to one donor, or post an open request that
-every matching donor can accept.
+**RoktoBondhu** ("blood friend" in Bengali) is a blood donor network for Bangladesh. It connects people who urgently need blood with verified volunteer donors nearby — and in a real emergency, anyone can request blood **without creating an account**.
 
-**Stack:** React (Vite) + Node/Express + **MySQL**. Passwords are hashed (bcrypt), logins use JWT.
+- 🌐 **Live site:** https://rokto-bondhu-gamma.vercel.app
+- ⚙️ **API:** https://roktobondhu.onrender.com
 
----
+## Features
 
-## 1. Before you start
+### For blood seekers
+- **Emergency request without an account** — fill in patient, blood group, hospital and phone; matching available donors are alerted instantly, and you get a private tracking link to follow responses.
+- **Find donors** — search by blood group, district and city, with availability and last-donation info.
+- **Direct requests** — send a request to a specific donor, or post an open request that every matching donor can accept.
+- **Phone privacy** — a donor's phone number is revealed only after they accept your request (emergencies are the exception, so donors can call immediately).
 
-| You need | Notes |
-|---|---|
-| Node.js 18 or newer | Check with `node -v` |
-| MySQL | XAMPP is fine. Start **MySQL** (and Apache, for phpMyAdmin) in the XAMPP control panel |
-| VS Code + a terminal | Git Bash, PowerShell or the VS Code terminal all work |
+### For donors
+- Donor profile with blood group, district/city, availability toggle and last donation date.
+- **Requests for me** — direct requests plus open requests matching your blood group, nearest first.
+- **Emergency alerts** — the site pops up an alert when an emergency matches your blood group.
 
----
+### Accounts & verification
+- **Normal sign-up, verified by Google** — register with name, email, phone and password, then verify that email with the Google button (choose the same email in the Google popup). No verification emails are sent, so nothing can get lost in spam.
+- **Sign in with Google** — one click for existing accounts; new Google users add phone (and blood group/area for donors) once.
+- Passwords are hashed with bcrypt; sessions use JWT. Login and sign-up are rate-limited.
+- Note: because verification is done by Google, the sign-up email must be a Google account email.
 
-## 2. Step by step
+### Events & admin
+- Public events page (donation camps, blood grouping, health check-ups) with registration.
+- Admin panel: dashboard stats, user management (block/unblock), event management, and request oversight. Admins log in on the normal login page and land in the panel automatically.
+- Dark/light theme, fully responsive, installable icons/favicon set.
 
-### Step 1: Create the database
+## Tech stack
 
-1. Open **http://localhost/phpmyadmin**
-2. Click the **SQL** tab
-3. Open `database/schema.sql`, copy everything, paste it, click **Go**
+| Part | Technology |
+| --- | --- |
+| Frontend | React 18 + Vite, React Router, Leaflet (maps) |
+| Backend | Node.js + Express, JWT auth, bcrypt, Helmet, rate limiting |
+| Database | MySQL-compatible (TiDB Cloud in production, XAMPP/MySQL locally) |
+| Sign-in | Google Identity Services + `google-auth-library` (server-side token verification) |
+| Hosting | Vercel (frontend) · Render (backend) · TiDB Cloud (database) |
 
-> **Warning:** the first line deletes your old `roktobondhu` database. That is intended for
-> a fresh start. After it runs you should see 6 tables: `users`, `donor_profiles`,
-> `blood_requests`, `events`, `event_registrations`, `password_resets`.
->
-> **Want to keep your existing data?** Run `database/migration_admin_events.sql` instead.
-> It adds the admin role, the blocked flag and the two event tables without deleting anything.
+## Project structure
 
-### Step 2: Start the backend
+```
+RoktoBondhu/
+├── frontend/            React + Vite app
+│   ├── public/          favicons, gallery images
+│   └── src/
+│       ├── components/  Navbar, GoogleButton, DatePicker, maps, …
+│       ├── context/     Auth, Theme, Toast
+│       └── pages/       Home, FindDonors, Emergency, Events, admin/, …
+├── backend/             Express API
+│   ├── config/          db.js (pool), migrate.js (auto DB updates)
+│   ├── middleware/      authMiddleware.js
+│   ├── routes/          auth, donors, blood-requests, events, admin
+│   └── scripts/         setupDb.js, createAdmin.js
+└── database/
+    └── schema.sql       complete fresh database
+```
+
+## Running locally
+
+You need Node.js 18+ and MySQL (XAMPP works).
+
+**1. Database** — run `database/schema.sql` in phpMyAdmin, or:
 
 ```bash
 cd backend
-copy .env.example .env        # Git Bash / Mac / Linux:  cp .env.example .env
-```
-
-Open `backend/.env` and check:
-
-- `DB_USER=root` and `DB_PASSWORD=` (XAMPP's default is an empty password)
-- `JWT_SECRET=` : replace with any long random text
-- Leave the `EMAIL_*` lines empty for now (see "Password reset emails" below)
-
-Then:
-
-```bash
 npm install
-npm run dev
+npm run setup-db
 ```
 
-You should see `RoktoBondhu server running on port 5000`.
-
-**Create the admin account** (once). Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (8+ characters) in
-`backend/.env`, then in a second terminal:
+**2. Backend**
 
 ```bash
 cd backend
-npm run create-admin
+cp .env.example .env   # then fill in your values (see below)
+npm run dev            # http://localhost:5000
 ```
 
-Admins use the normal login page (**http://localhost:5173/login**). An admin account is sent
-straight to the admin panel; everyone else goes to the site. Run the command again any time to reset the password.
-Open **http://localhost:5000/db-test**. It should say the database connected successfully.
-
-### Step 3: Start the frontend (a second terminal)
+**3. Frontend**
 
 ```bash
 cd frontend
 npm install
-npm run dev
+cp .env.example .env   # set VITE_GOOGLE_CLIENT_ID
+npm run dev            # http://localhost:5173
 ```
 
-Open **http://localhost:5173**.
+**4. First admin** (optional)
 
-### Step 4: Try the whole flow
-
-1. **Register** a donor (choose "I want to donate"), e.g. blood group `B+`
-2. Log out, then register a **seeker** ("I need blood") with a different email
-3. As the seeker, open **Find Donors**, search, click **Request Blood** on the donor card
-4. Fill the form, submit. Check **My Requests**: status is "Waiting for donor"
-5. Log in as the donor, open the avatar menu → **Requests For Me** → **Accept**
-6. Back as the seeker, **My Requests** now shows the donor's phone number
-
-Also try: **Create Request** from the avatar menu without picking a donor. It becomes an
-"Open" request, and any donor with the same blood group sees it under **Open requests**.
-
-### Emergency requests (no login)
-
-`/emergency` works without an account:
-
-1. The seeker picks the blood group and enters name, phone, hospital and area.
-2. They see **every available donor with that blood group, with phone numbers** (same district first) and can call straight away.
-3. **Send request** goes to one donor; **Send to all** goes to every matching donor. Each button turns into a live status (waiting → accepted / declined).
-4. The donor gets an email plus an on-site alert within 30 seconds, sees the request under *Requests For Me* with the seeker's phone, and can call, accept or decline.
-5. Each request also has a status page (`/track/<code>`) that updates itself.
-
-Limits per device (IP): 20 donor searches and 15 requests every 30 minutes, so the open page can't be used to harvest phone numbers or spam donors.
-
-### Home page extras (for everyone)
-
-- **Hospitals & blood banks nearby**: map + list from OpenStreetMap (Overpass API), around Dhaka by default, "Use my location" or search any area. Directions open in Google Maps. Needs internet in the browser; no API key.
-- **Who can give to whom**: blood group compatibility picker, plus basic donor eligibility and the 999 emergency number.
-
-### Admin panel
-
-| Page | What the admin can do |
-|---|---|
-| Dashboard | User, donor, request and event totals; donors per blood group; newest users |
-| Users | Search/filter, **block / unblock** (blocked users are logged out instantly and hidden from search), delete |
-| Events | **Launch** events (free medical check-up, free blood group test, donation camp, awareness, other), edit, change status (upcoming / completed / cancelled), delete, see who registered |
-| Blood requests | See every request, filter by status, delete spam |
-
-Anyone logged in can register for an event from `/events/:id`; their list is under **My Events**.
-
-### Look & feel
-
-- `frontend/src/index.css` is the only stylesheet. Light and dark are the same token set
-  (top of the file), so dark mode always matches light. Change `--primary` to re-brand.
-- The theme toggle is remembered, follows the OS until you pick one, and syncs across open tabs.
-- Pages are one strip in menu order (Home → Find Donors → Events → How It Works → About): moving forward
-  slides the whole page left, going back slides it right, the navbar stays still
-  (`RouteEffects.jsx` + View Transitions; plain slide-in on browsers without them).
-- Every page uses the same header band (`components/PageHeader.jsx`) and a compact one-row footer.
-  Content further down fades in as you scroll. Everything respects "reduce motion".
-- Tab logo: `frontend/public/favicon.svg` (+ `.ico`, 32px PNG, Apple touch icon).
-
----
-
-## 3. Folder map
-
-```
-RoktoBondhu/
-├── database/
-│   └── schema.sql                  all tables
-├── backend/
-│   ├── server.js                   starts the API
-│   ├── .env.example                copy to .env
-│   ├── config/db.js                MySQL connection (dates returned as plain text)
-│   ├── middleware/authMiddleware.js  checks the login token
-│   ├── utils/email.js              password reset email
-│   └── routes/
-│       ├── authRoutes.js           register, login, forgot/reset password
-│       ├── donorRoutes.js          search donors, donor profile, availability
-│       └── requestRoutes.js        create/list/cancel requests, donor accept/decline
-└── frontend/
-    ├── index.html
-    └── src/
-        ├── main.jsx, App.jsx       routes
-        ├── api.js                  one helper for every backend call
-        ├── index.css               the ONLY stylesheet (change --primary to re-color)
-        ├── context/AuthContext.jsx logged-in user
-        ├── components/             Navbar, ProtectedRoute, DatePicker
-        └── pages/                  Home, About, HowItWorks, Login, Register,
-                                    ForgotPassword, ResetPassword, FindDonors,
-                                    DonorDetails, DonorProfile, CreateBloodRequest,
-                                    MyRequests, DonorRequests
+```bash
+cd backend
+npm run create-admin   # uses ADMIN_* values from backend/.env
 ```
 
----
+The backend also runs `config/migrate.js` on every start: it adds any missing columns/tables to an older database automatically and never deletes data.
 
-## 4. The API
+## Environment variables
 
-| Method | URL | Who | What it does |
-|---|---|---|---|
-| POST | `/api/auth/register` | anyone | Create a donor or seeker account |
-| POST | `/api/auth/login` | anyone | Log in, returns a token |
-| GET | `/api/auth/me` | logged in | Current account |
-| POST | `/api/auth/forgot-password` | anyone | Send a reset link |
-| POST | `/api/auth/reset-password` | anyone | Set a new password with the link's token |
-| GET | `/api/donors?blood_group=&location=` | anyone | Search donors (no phone/email/address) |
-| GET | `/api/donors/:userId` | anyone | One donor's public details |
-| GET / PUT | `/api/donors/profile` | donor | Read / edit own profile |
-| PATCH | `/api/donors/profile/availability` | donor | Available / unavailable |
-| POST | `/api/blood-requests` | logged in | Create a request (`donor_id` optional) |
-| GET | `/api/blood-requests/mine` | logged in | Requests I created |
-| PATCH | `/api/blood-requests/:id/cancel` | logged in | Cancel my open/pending request |
-| GET | `/api/blood-requests/incoming` | donor | Requests sent to me |
-| GET | `/api/blood-requests/open` | donor | Open requests matching my blood group |
-| PATCH | `/api/blood-requests/:id/respond` | donor | `{ "action": "accept" \| "decline" }` |
-| POST | `/api/blood-requests/emergency/donors` | anyone | Matching available donors with phones |
-| POST | `/api/blood-requests/emergency` | anyone | Send to one donor (`donor_id`) or all |
-| GET | `/api/blood-requests/track/:code` | anyone with the link | Emergency status |
-| PATCH | `/api/blood-requests/track/:code/cancel` | anyone with the link | Close it |
-| GET | `/api/blood-requests/emergency/alerts` | donor | New matching emergencies (polled) |
-| GET | `/api/stats` | anyone | Home page numbers |
-| GET | `/api/events?type=&when=upcoming\|past\|all` | anyone | List events |
-| GET | `/api/events/:id` | anyone | One event |
-| GET | `/api/events/mine` | logged in | Events I registered for |
-| POST / DELETE | `/api/events/:id/register` | logged in | Register / cancel registration |
-| POST | `/api/events` | admin | Launch an event |
-| PUT / DELETE | `/api/events/:id` | admin | Edit / delete |
-| PATCH | `/api/events/:id/status` | admin | `upcoming` / `completed` / `cancelled` |
-| GET | `/api/events/:id/registrations` | admin | Who signed up |
-| GET | `/api/admin/stats` | admin | Dashboard numbers |
-| GET | `/api/admin/users?q=&role=&status=` | admin | List users |
-| PATCH / DELETE | `/api/admin/users/:id` | admin | `{ "is_active": false }` blocks / delete |
-| GET / DELETE | `/api/admin/requests[/:id]` | admin | List / delete requests |
+### Backend (`backend/.env`)
 
-**Privacy rules built in:** the public donor list never includes phone, email or address.
-A donor's phone is shown to the seeker, and the seeker's contact number to the donor, only
-after the donor accepts.
+| Variable | What it is |
+| --- | --- |
+| `PORT` | API port (default `5000`) |
+| `CLIENT_URL` | Frontend origin(s) allowed by CORS, comma-separated |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL/TiDB connection |
+| `JWT_SECRET` | Long random secret for signing login tokens |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID (see below) |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin, used by `npm run create-admin` |
 
----
+### Frontend (`frontend/.env`)
 
-## 5. Common problems
+| Variable | What it is |
+| --- | --- |
+| `VITE_API_URL` | Backend address (default `http://localhost:5000`) |
+| `VITE_GOOGLE_CLIENT_ID` | Same Google client ID as the backend |
 
-| What you see | Fix |
-|---|---|
-| `Missing JWT_SECRET` | You skipped `copy .env.example .env`, or `JWT_SECRET` is empty |
-| `Access denied for user 'root'` | `DB_PASSWORD` in `.env` doesn't match your MySQL password |
-| `Unknown database 'roktobondhu'` | Step 1 wasn't run. Run `schema.sql` in phpMyAdmin |
-| `/db-test` says connection failed | MySQL isn't started in XAMPP |
-| `Cannot find module ...` or `Cannot find package ...` | Run `npm install` inside that folder |
-| `EADDRINUSE: port 5000` | Another server is running. Close the old terminal, or change `PORT` in `.env` |
-| Page shows "Failed to fetch" | The backend isn't running, or isn't on port 5000 (set `VITE_API_URL` in `frontend/.env`) |
-| "Please log in first." everywhere | Log out and log in again (your token expired or the database was reset) |
-| Changed `.env` but nothing changed | Restart the backend; `.env` is only read at startup |
+> Vite variables are baked in at build time — after changing one on Vercel, redeploy the frontend.
 
----
+## Google sign-in setup
 
-## 6. Password reset emails
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and open **Google Auth platform**.
+2. Configure the consent screen, choose **External** audience, and **Publish** the app (in Testing mode only listed test users can sign in).
+3. Create an **OAuth client ID → Web application**.
+4. Add authorized JavaScript origins: `http://localhost:5173` and your deployed site origin. Redirect URIs stay empty.
+5. Put the client ID in `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend). No client secret is needed.
 
-By default no email is sent. The reset link is **printed in the backend terminal**, so you can
-test the whole flow. Copy it into the browser. Links work once and expire after 1 hour.
+## API overview
 
-To send real emails, fill `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` in
-`backend/.env` (for Gmail, use an App Password, not your normal password) and restart.
+| Route | Purpose |
+| --- | --- |
+| `POST /api/auth/register` | Normal sign-up (account starts unverified) |
+| `POST /api/auth/login` | Email + password login (verified accounts only) |
+| `POST /api/auth/google` | Google sign-in / sign-up / email verification |
+| `GET /api/auth/me` | Current account |
+| `GET /api/donors` | Search verified, available donors |
+| `POST /api/blood-requests` | Create a request (direct or open) |
+| `POST /api/blood-requests/emergency` | Guest emergency request (no account) |
+| `GET /api/blood-requests/track/:code` | Guest request tracking |
+| `GET /api/events` | Upcoming events |
+| `GET /api/stats` | Public home-page numbers |
+| `/api/admin/*` | Admin-only management |
 
----
+## Deployment
 
-## 7. Replacing your old project
+- **Frontend → Vercel:** root directory `frontend`, build `npm run build`, output `dist`. Set `VITE_API_URL` and `VITE_GOOGLE_CLIENT_ID`.
+- **Backend → Render:** root directory `backend`, start `npm start`. Set all backend variables, with `CLIENT_URL` pointing at the Vercel site.
+- **Database → TiDB Cloud** (or any MySQL-compatible host): create the database, run `database/schema.sql` once, and point the `DB_*` variables at it.
 
-1. Copy your old folder somewhere as a backup.
-2. Use this `RoktoBondhu` folder as your new project folder.
-3. The old `firebase.js`, `dataconnect` and `.agents` folders aren't needed (the project uses MySQL only).
-4. All old test accounts and requests are gone. Register again.
+## Privacy & safety notes
 
-## 8. What was tested
+- Donor phone numbers are hidden until a request is accepted; emergency requests show the seeker's number to matching donors so they can call at once.
+- Blocked or unverified accounts never appear in donor search.
+- The guest emergency form is rate-limited per IP to prevent abuse.
+- There is deliberately **no email-sending service**: verification is done by Google, and alerts happen on-site. That means there is no password-reset email — users who forget their password can sign in with Google instead.
 
-The backend was run against a real MySQL-compatible database: **48 checks passed**
-(register, login, search, profile and date handling, availability, open and direct requests,
-accept / decline / cancel, privacy rules, password reset). The frontend builds with no errors
-and every page renders. The browser UI itself should still be clicked through once by you.
+## License
+
+Personal/educational project. Built to help people find blood donors faster in Bangladesh. 🇧🇩
